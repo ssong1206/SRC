@@ -208,8 +208,8 @@
     if (r.area === '동아리') return '동아리|' + r.subject;
     return r.area;
   }
-  // 반별 하위 분류 키: "자율@2-2" (자율·자치활동, 진로활동)
-  var CLASS_SPLIT_AREAS = { '자율': true, '진로': true };
+  // 반별 하위 분류 키: "자율@2-2" (자율·자치활동, 진로활동, 행동특성 및 종합의견)
+  var CLASS_SPLIT_AREAS = { '자율': true, '진로': true, '행특': true };
   function splitItemKey(key) {
     var at = key.indexOf('@');
     return at < 0 ? { base: key, cls: '' } : { base: key.slice(0, at), cls: key.slice(at + 1) };
