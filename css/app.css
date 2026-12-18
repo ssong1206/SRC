@@ -127,3 +127,7 @@ ins{color:var(--green);background:#d1fae5;text-decoration:none;border-radius:3px
   .list{max-height:240px;border-right:0;border-bottom:1px solid var(--line2)}
   .set-sec.two{grid-template-columns:1fr}
 }
+
+/* 항목별 목록의 반별 하위 분류 */
+.list-item.sub{padding-left:28px;font-size:12.5px;color:#4b5563}
+.list-item.sub.sel{color:var(--text)}

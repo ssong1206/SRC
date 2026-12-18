@@ -208,7 +208,16 @@
     if (r.area === '동아리') return '동아리|' + r.subject;
     return r.area;
   }
+  // 반별 하위 분류 키: "자율@2-2" (자율·자치활동, 진로활동)
+  var CLASS_SPLIT_AREAS = { '자율': true, '진로': true };
+  function splitItemKey(key) {
+    var at = key.indexOf('@');
+    return at < 0 ? { base: key, cls: '' } : { base: key.slice(0, at), cls: key.slice(at + 1) };
+  }
+  function classLabel(ck) { var p = ck.split('-'); return p[0] + '학년 ' + p[1] + '반'; }
   function itemTitle(key) {
+    var sk = splitItemKey(key);
+    if (sk.cls) return itemTitle(sk.base) + ' · ' + classLabel(sk.cls);
     var p = key.split('|');
     if (p[0] === '세특') return p[1];
     if (p[0] === '동아리') return p[1];
@@ -222,9 +231,12 @@
     state.records.forEach(function (r) {
       if (cls && r.grade + '-' + r.cls !== cls) return;
       var k = itemKey(r);
-      var g = groups[k] = groups[k] || { key: k, area: r.area, n: {}, cnt: { error: 0, warn: 0, info: 0 } };
+      var g = groups[k] = groups[k] || { key: k, area: r.area, n: {}, cnt: { error: 0, warn: 0, info: 0 }, byClass: {} };
       g.n[SR.studentKey(r)] = true;
-      state.results[r.id].issues.forEach(function (i) { g.cnt[i.level]++; });
+      var ck = r.grade + '-' + r.cls;
+      var sub = g.byClass[ck] = g.byClass[ck] || { n: {}, cnt: { error: 0, warn: 0, info: 0 } };
+      sub.n[SR.studentKey(r)] = true;
+      state.results[r.id].issues.forEach(function (i) { g.cnt[i.level]++; sub.cnt[i.level]++; });
     });
     var sections = [['자율', '창의적 체험활동'], ['동아리', '동아리활동(동아리별)'], ['세특', '과목별 세부능력 및 특기사항'], ['행특', '행동특성 및 종합의견']];
     var html = '';
@@ -239,6 +251,15 @@
         var g = groups[k];
         html += '<button type="button" class="list-item' + (state.selItem === k ? ' sel' : '') + '" data-item="' + h(k) + '">' +
           '<span>' + h(itemTitle(k)) + ' <small class="muted">' + Object.keys(g.n).length + '명</small></span><span class="cnts">' + countBadges(g.cnt, lv) + '</span></button>';
+        if (CLASS_SPLIT_AREAS[k]) {
+          Object.keys(g.byClass).sort(function (a, b) {
+            var x = a.split('-').map(Number), y = b.split('-').map(Number); return x[0] - y[0] || x[1] - y[1];
+          }).forEach(function (ck) {
+            var sub = g.byClass[ck], sk = k + '@' + ck;
+            html += '<button type="button" class="list-item sub' + (state.selItem === sk ? ' sel' : '') + '" data-item="' + h(sk) + '">' +
+              '<span>' + h(classLabel(ck)) + ' <small class="muted">' + Object.keys(sub.n).length + '명</small></span><span class="cnts">' + countBadges(sub.cnt, lv) + '</span></button>';
+          });
+        }
       });
     });
     $('#itemList').innerHTML = html || '<p class="muted pad">불러온 기록이 없습니다.</p>';
@@ -266,7 +287,11 @@
   function renderItemDetail() {
     if (!state.selItem) { $('#itemDetail').innerHTML = '<p class="muted pad">왼쪽에서 항목(영역·과목·동아리)을 고르세요.</p>'; state.visibleIds = []; return; }
     var cls = $('#fClass').value;
-    var recs = state.records.filter(function (r) { return itemKey(r) === state.selItem && (!cls || r.grade + '-' + r.cls === cls); });
+    var sk = splitItemKey(state.selItem);
+    var recs = state.records.filter(function (r) {
+      var rc = r.grade + '-' + r.cls;
+      return itemKey(r) === sk.base && (!sk.cls || rc === sk.cls) && (!cls || rc === cls);
+    });
     renderDetail($('#itemDetail'), recs, itemTitle(state.selItem));
   }
 

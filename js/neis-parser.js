@@ -81,19 +81,34 @@
    * 동아리 특기사항을 동아리(부서)별 블록으로 나눔.
    * 나이스가 자동으로 붙이는 "(동아리명)" / "(클럽명 : 학교스포츠클럽)" 머리말 기준.
    */
-  var CLUB_HEAD = /\(([^()\n]{1,40}?)(?:\s*:\s*(학교스포츠클럽|자율동아리|청소년단체|방과후학교스포츠클럽|방과후학교스포츠 클럽))?\)\s?/g;
+  var CLUB_KIND = /\s*:\s*(학교스포츠클럽|자율동아리|청소년단체|방과후학교스포츠\s?클럽)\s*$/;
+  /** text[start]의 '('와 짝이 맞는 ')' 위치 (동아리명 안의 괄호 허용: "설레임(방송부)1,2") */
+  function matchParen(text, start, maxLen) {
+    var depth = 0;
+    for (var i = start; i < text.length && i - start <= maxLen; i++) {
+      var c = text[i];
+      if (c === '\n') return -1;
+      if (c === '(') depth++;
+      else if (c === ')') { depth--; if (depth === 0) return i; }
+    }
+    return -1;
+  }
   SR.splitClubs = function (text) {
     var heads = [];
-    var m;
-    CLUB_HEAD.lastIndex = 0;
-    while ((m = CLUB_HEAD.exec(text))) {
-      var before = m.index === 0 ? '' : text[m.index - 1];
+    for (var p = 0; p < text.length; p++) {
+      if (text[p] !== '(') continue;
+      var before = p === 0 ? '' : text[p - 1];
       // 맨 앞이거나, 앞 블록이 마침표로 끝난 직후(줄바꿈 사라진 자리)일 때만 머리말로 인정
-      if (m.index === 0 || before === '.' || before === '\n') {
-        // 날짜 괄호는 제외
-        if (/\d{4}\s*\.\s*\d/.test(m[1])) continue;
-        heads.push({ index: m.index, end: m.index + m[0].length, name: m[1].trim(), kind: m[2] || '' });
-      }
+      if (!(p === 0 || before === '.' || before === '\n')) continue;
+      var close = matchParen(text, p, 60);
+      if (close < 0) continue;
+      var inner = text.slice(p + 1, close);
+      if (/\d{4}\s*\.\s*\d/.test(inner)) continue; // 날짜 괄호는 제외
+      var km = CLUB_KIND.exec(inner);
+      var end = close + 1;
+      if (text[end] === ' ') end++;
+      heads.push({ index: p, end: end, name: (km ? inner.slice(0, km.index) : inner).trim(), kind: km ? km[1] : '' });
+      p = close;
     }
     if (!heads.length) return [{ name: '(동아리명 없음)', kind: '', header: '', body: text.trim() }];
     var out = [];
