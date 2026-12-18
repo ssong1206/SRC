@@ -1,0 +1,407 @@
+/* app.js
+ * 화면 동작: 파일 불러오기, 학생별/항목별 보기, 체크, 복사, 내보내기
+ */
+(function () {
+  'use strict';
+  var SR = window.SR;
+  var h = SR.h;
+  var $ = function (s) { return document.querySelector(s); };
+
+  var state = {
+    files: [],          // {name, parsed}
+    records: [],
+    results: {},
+    S: SR.loadSettings(),
+    C: null,
+    checked: new Set(),
+    tab: 'student',
+    selStudent: null,
+    selItem: null,
+    visibleIds: []
+  };
+  state.C = SR.compileSettings(state.S);
+
+  /* ---------------- 공통 ---------------- */
+  function toast(msg) {
+    var t = $('#toast');
+    t.textContent = msg; t.hidden = false;
+    clearTimeout(t._h); t._h = setTimeout(function () { t.hidden = true; }, 1800);
+  }
+
+  function copyText(text) {
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast('복사했습니다. 나이스 입력칸에 붙여 넣으세요.'); }
+      catch (e) { toast('복사에 실패했습니다. 직접 선택해서 복사해 주세요.'); }
+      ta.remove();
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { toast('복사했습니다. 나이스 입력칸에 붙여 넣으세요.'); }, fallback);
+    } else fallback();
+  }
+
+  function levels() {
+    return { error: $('#fError').checked, warn: $('#fWarn').checked, info: $('#fInfo').checked };
+  }
+
+  function visibleCount(res, lv) {
+    return res.issues.filter(function (i) { return lv[i.level]; }).length;
+  }
+
+  function recordPasses(rec, lv) {
+    var res = state.results[rec.id];
+    var cls = $('#fClass').value;
+    if (cls && rec.grade + '-' + rec.cls !== cls) return false;
+    var q = $('#fSearch').value.trim();
+    if (q && (rec.text || '').indexOf(q) < 0 && (rec.subject || '').indexOf(q) < 0) return false;
+    if ($('#fOnlyIssues').checked && !visibleCount(res, lv)) return false;
+    return true;
+  }
+
+  function sortRecords(list) {
+    var order = {}; SR.AREA_ORDER.forEach(function (a, i) { order[a] = i; });
+    return list.slice().sort(function (a, b) {
+      return (a.grade - b.grade) || (a.cls - b.cls) || (a.num - b.num) ||
+        (order[a.area] - order[b.area]) || String(a.subject).localeCompare(String(b.subject), 'ko') ||
+        String(a.semester).localeCompare(String(b.semester)) || (a.field === '희망분야' ? -1 : b.field === '희망분야' ? 1 : 0);
+    });
+  }
+
+  function rosters() {
+    var map = {};
+    state.records.forEach(function (r) {
+      var k = r.grade + '-' + r.cls;
+      var m = map[k] = map[k] || { key: k, grade: r.grade, cls: r.cls, nums: {}, names: {}, hasRoster: false };
+      m.nums[r.num] = true;
+      if (r.name) m.names[r.num] = r.name;
+      if (r.area !== '세특') m.hasRoster = true; // 창체·행특은 반 전체 학생이 나옴
+    });
+    Object.keys(map).forEach(function (k) {
+      var m = map[k];
+      var nums = Object.keys(m.nums).map(Number).sort(function (a, b) { return a - b; });
+      var max = nums.length ? nums[nums.length - 1] : 0;
+      m.present = nums;
+      m.missing = [];
+      if (m.hasRoster) for (var i = 1; i <= max; i++) if (!m.nums[i]) m.missing.push(i);
+      m.max = max;
+    });
+    return map;
+  }
+
+  /* ---------------- 파일 ---------------- */
+  async function addFiles(fileList) {
+    var files = Array.prototype.slice.call(fileList).filter(function (f) { return /\.xlsx$/i.test(f.name); });
+    var skipped = fileList.length - files.length;
+    if (skipped) toast('.xlsx 파일만 불러올 수 있습니다. (' + skipped + '개 건너뜀)');
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (state.files.some(function (x) { return x.name === f.name && x.size === f.size; })) continue;
+      try {
+        var sheets = await SR.readXlsx(f);
+        var parsed = SR.parseNeisSheets(sheets, f.name);
+        state.files.push({ name: f.name, size: f.size, parsed: parsed });
+        if (!parsed.records.length) parsed.warnings.push('읽어 낸 기록이 없습니다. 나이스 출력 엑셀이 맞는지 확인해 주세요.');
+      } catch (e) {
+        state.files.push({ name: f.name, size: f.size, error: e.message || String(e) });
+      }
+    }
+    rebuild();
+  }
+
+  function rebuild() {
+    state.records = [];
+    state.files.forEach(function (f) { if (f.parsed) state.records = state.records.concat(f.parsed.records); });
+    state.results = SR.checkAll(state.records, state.C);
+    // 없어진 기록의 체크는 정리
+    var ids = new Set(state.records.map(function (r) { return r.id; }));
+    state.checked.forEach(function (id) { if (!ids.has(id)) state.checked.delete(id); });
+    renderFiles();
+    renderClassFilter();
+    renderSummary();
+    renderAll();
+  }
+
+  function renderFiles() {
+    var ul = $('#fileList');
+    ul.innerHTML = state.files.map(function (f, i) {
+      if (f.error) return '<li class="bad"><b>' + h(f.name) + '</b><br><small>읽기 실패: ' + h(f.error) + '</small> <button class="x" data-rm="' + i + '" title="빼기">×</button></li>';
+      var p = f.parsed;
+      var areas = Object.keys(p.areas).map(function (a) { return SR.AREA_LABEL[a] || a; }).join(', ');
+      var classes = Object.keys(p.classes).join(', ');
+      return '<li><b>' + h(f.name) + '</b> <button class="x" data-rm="' + i + '" title="빼기">×</button><br><small>' + h(classes) + ' · ' + h(areas) + ' · ' + p.records.length + '건</small>' +
+        (p.warnings.length ? '<details><summary>알림 ' + p.warnings.length + '건</summary><ul>' + p.warnings.map(function (w) { return '<li>' + h(w) + '</li>'; }).join('') + '</ul></details>' : '') + '</li>';
+    }).join('');
+  }
+
+  function renderClassFilter() {
+    var sel = $('#fClass');
+    var cur = sel.value;
+    var keys = Object.keys(rosters()).sort(function (a, b) {
+      var x = a.split('-').map(Number), y = b.split('-').map(Number);
+      return x[0] - y[0] || x[1] - y[1];
+    });
+    sel.innerHTML = '<option value="">전체</option>' + keys.map(function (k) { return '<option value="' + k + '">' + k.replace('-', '학년 ') + '반</option>'; }).join('');
+    if (keys.indexOf(cur) >= 0) sel.value = cur;
+  }
+
+  function renderSummary() {
+    var el = $('#summary');
+    if (!state.records.length) { el.innerHTML = '파일을 불러오면 점검 결과가 표시됩니다.'; el.className = 'summary muted'; return; }
+    el.className = 'summary';
+    var tot = { error: 0, warn: 0, info: 0 }, recWithErr = 0;
+    state.records.forEach(function (r) {
+      var c = state.results[r.id].count;
+      tot.error += c.error; tot.warn += c.warn; tot.info += c.info;
+      if (c.error) recWithErr++;
+    });
+    var ro = rosters();
+    var studentCount = 0;
+    var missingTxt = Object.keys(ro).sort().map(function (k) {
+      studentCount += ro[k].present.length;
+      return ro[k].missing.length ? '<div class="small">' + h(k) + '반 결번: ' + ro[k].missing.join(', ') + '번</div>' : '';
+    }).join('');
+    el.innerHTML =
+      '<div class="sum-grid"><div><b>' + state.files.length + '</b><small>파일</small></div><div><b>' + studentCount + '</b><small>학생</small></div><div><b>' + state.records.length + '</b><small>기록</small></div></div>' +
+      '<div class="sum-badges"><span class="badge b-error">오류 ' + tot.error + '</span><span class="badge b-warn">확인 필요 ' + tot.warn + '</span><span class="badge b-info">참고 ' + tot.info + '</span></div>' +
+      '<div class="small muted">오류가 있는 기록 ' + recWithErr + '건</div>' + missingTxt;
+  }
+
+  /* ---------------- 목록 + 상세 ---------------- */
+  function countBadges(cnt, lv) {
+    return ['error', 'warn', 'info'].filter(function (l) { return lv[l] && cnt[l]; })
+      .map(function (l) { return '<span class="cnt c-' + l + '">' + cnt[l] + '</span>'; }).join('');
+  }
+
+  function renderStudentList() {
+    var lv = levels();
+    var ro = rosters();
+    var cls = $('#fClass').value;
+    var html = '';
+    Object.keys(ro).sort(function (a, b) {
+      var x = a.split('-').map(Number), y = b.split('-').map(Number); return x[0] - y[0] || x[1] - y[1];
+    }).forEach(function (k) {
+      if (cls && k !== cls) return;
+      var m = ro[k];
+      html += '<div class="list-group">' + h(k.replace('-', '학년 ')) + '반</div>';
+      for (var n = 1; n <= m.max; n++) {
+        if (!m.nums[n]) {
+          if (m.hasRoster) html += '<div class="list-item absent"><span>' + n + '번</span><span class="muted small">결번</span></div>';
+          continue;
+        }
+        var key = k + '-' + n;
+        var cnt = { error: 0, warn: 0, info: 0 };
+        state.records.forEach(function (r) {
+          if (SR.studentKey(r) !== key) return;
+          state.results[r.id].issues.forEach(function (i) { cnt[i.level]++; });
+        });
+        html += '<button type="button" class="list-item' + (state.selStudent === key ? ' sel' : '') + '" data-student="' + key + '">' +
+          '<span>' + n + '번' + (m.names[n] ? ' ' + h(m.names[n]) : '') + '</span><span class="cnts">' + countBadges(cnt, lv) + '</span></button>';
+      }
+    });
+    $('#studentList').innerHTML = html || '<p class="muted pad">불러온 기록이 없습니다.</p>';
+  }
+
+  function itemKey(r) {
+    if (r.area === '세특') return '세특|' + r.subject;
+    if (r.area === '동아리') return '동아리|' + r.subject;
+    return r.area;
+  }
+  function itemTitle(key) {
+    var p = key.split('|');
+    if (p[0] === '세특') return p[1];
+    if (p[0] === '동아리') return p[1];
+    return SR.AREA_LABEL[p[0]] || p[0];
+  }
+
+  function renderItemList() {
+    var lv = levels();
+    var cls = $('#fClass').value;
+    var groups = {};
+    state.records.forEach(function (r) {
+      if (cls && r.grade + '-' + r.cls !== cls) return;
+      var k = itemKey(r);
+      var g = groups[k] = groups[k] || { key: k, area: r.area, n: {}, cnt: { error: 0, warn: 0, info: 0 } };
+      g.n[SR.studentKey(r)] = true;
+      state.results[r.id].issues.forEach(function (i) { g.cnt[i.level]++; });
+    });
+    var sections = [['자율', '창의적 체험활동'], ['동아리', '동아리활동(동아리별)'], ['세특', '과목별 세부능력 및 특기사항'], ['행특', '행동특성 및 종합의견']];
+    var html = '';
+    sections.forEach(function (sec) {
+      var keys = Object.keys(groups).filter(function (k) {
+        var a = groups[k].area;
+        return sec[0] === '자율' ? (a === '자율' || a === '진로') : a === sec[0];
+      }).sort(function (a, b) { return itemTitle(a).localeCompare(itemTitle(b), 'ko'); });
+      if (!keys.length) return;
+      html += '<div class="list-group">' + h(sec[1]) + '</div>';
+      keys.forEach(function (k) {
+        var g = groups[k];
+        html += '<button type="button" class="list-item' + (state.selItem === k ? ' sel' : '') + '" data-item="' + h(k) + '">' +
+          '<span>' + h(itemTitle(k)) + ' <small class="muted">' + Object.keys(g.n).length + '명</small></span><span class="cnts">' + countBadges(g.cnt, lv) + '</span></button>';
+      });
+    });
+    $('#itemList').innerHTML = html || '<p class="muted pad">불러온 기록이 없습니다.</p>';
+  }
+
+  function renderDetail(container, recs, heading) {
+    var lv = levels();
+    var shown = sortRecords(recs).filter(function (r) { return recordPasses(r, lv); });
+    state.visibleIds = shown.map(function (r) { return r.id; });
+    var hidden = recs.length - shown.length;
+    container.innerHTML = '<div class="detail-head"><h3>' + h(heading) + '</h3><span class="muted small">' + shown.length + '건 표시' +
+      (hidden ? ' · ' + hidden + '건은 보기 조건에 따라 숨김' : '') + '</span></div>' +
+      (shown.length ? shown.map(function (r) {
+        return SR.renderCard(r, state.results[r.id], { levels: lv, checkbox: true, checked: state.checked.has(r.id) });
+      }).join('') : '<p class="muted pad">조건에 맞는 항목이 없습니다. (왼쪽의 "문제가 있는 항목만 보기"를 끄면 모두 보입니다)</p>');
+  }
+
+  function renderStudentDetail() {
+    if (!state.selStudent) { $('#studentDetail').innerHTML = '<p class="muted pad">왼쪽에서 학생을 고르세요.</p>'; state.visibleIds = []; return; }
+    var recs = state.records.filter(function (r) { return SR.studentKey(r) === state.selStudent; });
+    var p = state.selStudent.split('-');
+    renderDetail($('#studentDetail'), recs, p[0] + '학년 ' + p[1] + '반 ' + p[2] + '번' + (recs[0] && recs[0].name ? ' ' + recs[0].name : ''));
+  }
+
+  function renderItemDetail() {
+    if (!state.selItem) { $('#itemDetail').innerHTML = '<p class="muted pad">왼쪽에서 항목(영역·과목·동아리)을 고르세요.</p>'; state.visibleIds = []; return; }
+    var cls = $('#fClass').value;
+    var recs = state.records.filter(function (r) { return itemKey(r) === state.selItem && (!cls || r.grade + '-' + r.cls === cls); });
+    renderDetail($('#itemDetail'), recs, itemTitle(state.selItem));
+  }
+
+  function renderRatio() {
+    var el = $('#ratioView');
+    var r = SR.seteukRatio(state.records, rosters(), state.C);
+    if (!r.rows.length) { el.innerHTML = '<p class="muted">세특 엑셀을 불러오면 과목·학기별 입력 비율이 표시됩니다.</p>'; return; }
+    var ro = rosters();
+    var noRoster = Object.keys(ro).filter(function (k) { return !ro[k].hasRoster; });
+    el.innerHTML = '<h3>세특 입력 비율 (학기마다 학년 전체 학생 수의 ' + r.ratio + '% 이상)</h3>' +
+      '<p class="muted small">기준 학생 수: <b>' + r.total + '명</b> ' + (r.manual ? '(설정에서 직접 입력)' : '(불러온 반의 명렬 합계, 결번 제외)') +
+      ' · 필요 인원: <b>' + Math.ceil(r.total * r.ratio / 100) + '명 이상</b>. 학년 전체 반을 불러오지 않았다면 [설정]에서 학년 전체 학생 수를 입력하세요.</p>' +
+      (noRoster.length ? '<p class="warnbox">다음 반은 창체·행특 파일이 없어 인원을 알 수 없습니다: ' + h(noRoster.join(', ')) + ' — 그 반 파일을 함께 불러오거나 학년 전체 학생 수를 입력하세요.</p>' : '') +
+      '<table class="ratio"><thead><tr><th>과목</th><th>학기</th><th>입력 학생</th><th>비율</th><th>판정</th><th>반별 입력 수</th></tr></thead><tbody>' +
+      r.rows.map(function (row) {
+        return '<tr class="' + (row.ok === false ? 'bad' : '') + '"><td>' + h(row.subject) + '</td><td>' + h(row.semester) + '</td><td>' + row.count + '명</td>' +
+          '<td>' + row.pct.toFixed(1) + '%</td><td>' + (row.ok === null ? '-' : row.ok ? '<span class="badge b-ok">충족</span>' : '<span class="badge b-error">부족 ' + (row.need - row.count) + '명</span>') + '</td>' +
+          '<td class="small">' + row.byClass.map(function (c) { return h(c.cls) + '반 ' + c.n; }).join(' · ') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+
+  function renderAll() {
+    updateCheckedCount();
+    if (state.tab === 'student') { renderStudentList(); renderStudentDetail(); }
+    else if (state.tab === 'item') { renderItemList(); renderItemDetail(); }
+    else if (state.tab === 'ratio') renderRatio();
+    else if (state.tab === 'settings') SR.renderSettings($('#settingsView'), state.S, onSettingsSave);
+    $('#toolbar').style.display = (state.tab === 'student' || state.tab === 'item') ? '' : 'none';
+  }
+
+  function onSettingsSave(S, msg) {
+    state.S = S;
+    SR.saveSettings(S);
+    state.C = SR.compileSettings(S);
+    rebuild();
+    toast(msg);
+  }
+
+  function updateCheckedCount() {
+    $('#checkedCount').textContent = '체크한 항목 ' + state.checked.size + '개';
+  }
+
+  /* ---------------- 내보내기 ---------------- */
+  function exportChecked() {
+    if (!state.checked.size) { toast('먼저 내보낼 항목을 체크하세요.'); return; }
+    var recs = sortRecords(state.records.filter(function (r) { return state.checked.has(r.id); }));
+    var items = recs.map(function (r) { return { rec: r, res: state.results[r.id] }; });
+    var labels = {};
+    recs.forEach(function (r) { labels[r.area === '세특' ? r.subject : r.area === '동아리' ? '동아리 ' + r.subject : SR.AREA_LABEL[r.area]] = true; });
+    var names = Object.keys(labels);
+    var classes = {};
+    recs.forEach(function (r) { classes[r.grade + '-' + r.cls] = true; });
+    var clsTxt = Object.keys(classes).sort().join(', ');
+    var title = '생기부 점검 결과 - ' + (names.length <= 2 ? names.join(', ') : names.slice(0, 2).join(', ') + ' 외 ' + (names.length - 2) + '개') + ' (' + clsTxt + ')';
+    var html = SR.buildExportHtml(items, { levels: levels(), title: title });
+    var d = new Date();
+    var stamp = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+    var fname = ('생기부점검_' + (names.length === 1 ? names[0] : names.length + '개항목') + '_' + clsTxt + '_' + stamp + '.html').replace(/[\\\/:*?"<>|]/g, '_');
+    SR.downloadFile(fname, html);
+    toast(items.length + '개 항목을 내보냈습니다.');
+  }
+
+  /* ---------------- 이벤트 ---------------- */
+  function bind() {
+    var dz = $('#dropzone');
+    $('#fileInput').addEventListener('change', function (e) { addFiles(e.target.files); e.target.value = ''; });
+    ['dragenter', 'dragover'].forEach(function (ev) { dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.add('over'); }); });
+    ['dragleave', 'drop'].forEach(function (ev) { dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.remove('over'); }); });
+    dz.addEventListener('drop', function (e) { addFiles(e.dataTransfer.files); });
+    // 창 밖으로 떨어뜨려도 브라우저가 파일을 열지 않도록
+    window.addEventListener('dragover', function (e) { e.preventDefault(); });
+    window.addEventListener('drop', function (e) { e.preventDefault(); });
+
+    $('#fileList').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-rm]');
+      if (!b) return;
+      state.files.splice(parseInt(b.getAttribute('data-rm'), 10), 1);
+      rebuild();
+    });
+    $('#btnClear').addEventListener('click', function () {
+      if (state.files.length && !confirm('불러온 파일과 점검 결과를 모두 지울까요?')) return;
+      state.files = []; state.checked.clear(); state.selStudent = null; state.selItem = null;
+      rebuild();
+    });
+
+    ['#fClass', '#fError', '#fWarn', '#fInfo', '#fOnlyIssues'].forEach(function (s) { $(s).addEventListener('change', renderAll); });
+    var t; $('#fSearch').addEventListener('input', function () { clearTimeout(t); t = setTimeout(renderAll, 200); });
+
+    document.querySelectorAll('.tab').forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.tab = b.getAttribute('data-tab');
+        document.querySelectorAll('.tab').forEach(function (x) { x.classList.toggle('active', x === b); });
+        document.querySelectorAll('.tabpane').forEach(function (p) { p.classList.toggle('active', p.id === 'tab-' + state.tab); });
+        renderAll();
+      });
+    });
+
+    $('#studentList').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-student]'); if (!b) return;
+      state.selStudent = b.getAttribute('data-student'); renderStudentList(); renderStudentDetail();
+    });
+    $('#itemList').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-item]'); if (!b) return;
+      state.selItem = b.getAttribute('data-item'); renderItemList(); renderItemDetail();
+    });
+
+    document.querySelector('.content').addEventListener('click', function (e) {
+      var c = e.target.closest('button.copy');
+      if (c) {
+        var rec = state.records.find(function (r) { return r.id === c.getAttribute('data-id'); });
+        if (rec) copyText(c.getAttribute('data-copy') === 'orig' ? rec.text : state.results[rec.id].fixed);
+      }
+    });
+    document.querySelector('.content').addEventListener('change', function (e) {
+      var p = e.target.closest('input.pick');
+      if (!p) return;
+      var id = p.getAttribute('data-id');
+      if (p.checked) state.checked.add(id); else state.checked.delete(id);
+      updateCheckedCount();
+    });
+
+    $('#btnCheckVisible').addEventListener('click', function () { state.visibleIds.forEach(function (id) { state.checked.add(id); }); renderAll(); });
+    $('#btnCheckVisibleIssues').addEventListener('click', function () {
+      state.visibleIds.forEach(function (id) {
+        var c = state.results[id].count; if (c.error || c.warn) state.checked.add(id);
+      });
+      renderAll();
+    });
+    $('#btnUncheckAll').addEventListener('click', function () { state.checked.clear(); renderAll(); });
+    $('#btnExport').addEventListener('click', exportChecked);
+  }
+
+  bind();
+  renderAll();
+  // 점검 스크립트에서 디버깅용으로 접근할 수 있게 (외부로 보내지 않음)
+  SR._state = state;
+  SR._addFiles = addFiles;
+})();
