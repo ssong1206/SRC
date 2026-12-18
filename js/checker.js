@@ -38,8 +38,18 @@
       var word = parts[0].trim();
       if (!word) return;
       var exceptions = parts[1] ? parts[1].split(',').map(function (s) { return s.trim(); }).filter(Boolean) : [];
-      var src = esc(word).replace(/(○|ㅇ|O){2}/g, '[가-힣A-Za-z0-9]*');
-      if (/^[A-Za-z0-9 \-]+$/.test(word)) src = '(?<![A-Za-z])' + src + '(?![A-Za-z])';
+      var src;
+      // 한글이 섞인 낱말에서는 영문 OO도 이름 자리로 인정 (예: OO중학교)
+      if (/[가-힣]/.test(word)) word = word.replace(/OO/g, '○○');
+      if (/○○|ㅇㅇ/.test(word)) {
+        // ○○ = 이름 자리(한 글자 이상). 낱말 처음부터 시작하고, 낱말 끝이나 조사 앞에서 끝나야 함
+        // 예) ○○중 → "한빛중", "한빛중에서"는 찾고 "○○중학교"의 앞부분이나 "수업 중"은 찾지 않음
+        src = '(?<![가-힣A-Za-z0-9])' + esc(word).replace(/○○|ㅇㅇ/g, '[가-힣A-Za-z0-9]+') +
+          '(?=$|[^가-힣]|(?:에서|에게|부터|까지|으로|의|에|을|를|로|과|와|이|가|은|는|도|만)(?![가-힣]))';
+      } else {
+        src = esc(word);
+        if (/^[A-Za-z0-9 \-]+$/.test(word)) src = '(?<![A-Za-z])' + src + '(?![A-Za-z])';
+      }
       out.push({ word: word, re: new RegExp(src, 'g'), exceptions: exceptions });
     });
     return out;
