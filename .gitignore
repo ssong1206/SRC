@@ -1,0 +1,10 @@
+# 학생 개인정보가 든 파일은 절대 올리지 않음
+*.xlsx
+*.xls
+*.csv
+*.pdf
+*.json
+*.hwp
+*.hwpx
+생기부점검_*.html
+.DS_Store
