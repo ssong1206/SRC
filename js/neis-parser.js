@@ -270,7 +270,7 @@
             st.subject = subj;
             st.autonomous = !!get(st.col.auto);
           }
-          var sem = get(st.col.sem);
+          var sem = get(st.col.sem).replace(/\.0+$/, ''); // 나이스 원본은 학기를 '1.0'처럼 저장하기도 함
           if (sem) st.semester = sem;
           if (get(st.col.auto)) st.autonomous = true;
           if (num === null) {
