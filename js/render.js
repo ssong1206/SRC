@@ -18,7 +18,9 @@
   SR.ruleSrc = function (id) { return RULE_NAME[id] ? RULE_NAME[id].src : ''; };
 
   /** 문제 부분에 색을 입힌 원문 HTML. 복원한 줄바꿈은 ↵ 표시 */
-  SR.renderMarked = function (text, issues, levelsShown) {
+  /** reviewed: 검토 완료한 지적 목록. 그 지적만 덮는 자리는 회색으로 표시 */
+  SR.renderMarked = function (text, issues, levelsShown, reviewed) {
+    reviewed = reviewed || [];
     var spans = issues.map(function (it, idx) { return { it: it, idx: idx }; })
       .filter(function (x) { return x.it.end > x.it.start && (!levelsShown || levelsShown[x.it.level]); });
     var cuts = { 0: true }; cuts[text.length] = true;
@@ -31,25 +33,28 @@
       var cover = spans.filter(function (x) { return x.it.start <= a && x.it.end >= b; });
       var segHtml = h(seg).replace(/\n/g, '<span class="nl-mark">↵</span><br>');
       if (!cover.length) { out += segHtml; continue; }
-      var top = cover.reduce(function (m, x) { return SR.LEVEL_RANK[x.it.level] > SR.LEVEL_RANK[m.it.level] ? x : m; }, cover[0]);
-      var tip = cover.map(function (x) { return '[' + SR.LEVEL_LABEL[x.it.level] + '] ' + x.it.msg; }).join('\n');
-      out += '<mark class="m-' + top.it.level + '" title="' + h(tip) + '" data-i="' + cover.map(function (x) { return x.idx; }).join(',') + '">' + segHtml + '</mark>';
+      var live = cover.filter(function (x) { return reviewed.indexOf(x.it) < 0; });
+      var top = (live.length ? live : cover).reduce(function (m, x) { return SR.LEVEL_RANK[x.it.level] > SR.LEVEL_RANK[m.it.level] ? x : m; }, (live.length ? live : cover)[0]);
+      var tip = cover.map(function (x) { return '[' + (reviewed.indexOf(x.it) >= 0 ? '검토 완료' : SR.LEVEL_LABEL[x.it.level]) + '] ' + x.it.msg; }).join('\n');
+      out += '<mark class="m-' + top.it.level + (live.length ? '' : ' m-done') + '" title="' + h(tip) + '" data-i="' + cover.map(function (x) { return x.idx; }).join(',') + '">' + segHtml + '</mark>';
     }
     return out || '<span class="muted">(내용 없음)</span>';
   };
 
-  /** opts.review: 화면에서만 [검토 완료] 버튼과 검토 완료 목록을 보여 줌 (내보내기에는 넣지 않음) */
+  /** 지적 목록에 쓰는 배열: 화면(opts.review)에서는 검토 완료한 지적도 제자리에 함께, 내보내기에서는 남은 지적만 */
+  SR.issueBase = function (res, opts) { return opts && opts.review && res.all ? res.all : res.issues; };
+
+  /** opts.review: 화면에서만 [검토 완료] 토글 버튼을 보여 줌 (내보내기에는 넣지 않음) */
   SR.renderIssueList = function (rec, res, levelsShown, opts) {
     opts = opts || {};
-    var list = res.issues.filter(function (it) { return !levelsShown || levelsShown[it.level]; });
+    var base = SR.issueBase(res, opts);
     var revd = opts.review ? (res.reviewed || []) : [];
-    var revHtml = revd.length ? '<details class="reviewed"><summary>검토 완료 ' + revd.length + '건 (문제없음으로 표시함)</summary><ul>' +
-      revd.map(function (it) {
-        return '<li><span class="badge b-' + it.level + '">' + SR.LEVEL_LABEL[it.level] + '</span> ' + h(it.ruleLabel || SR.ruleName(it.rule)) +
-          ' — <span class="muted">' + h(it.msg) + '</span> <button type="button" class="small ghost rev" data-rev="' + h(it.key) + '" data-on="0">되돌리기</button></li>';
-      }).join('') + '</ul></details>' : '';
-    if (!list.length) return '<div class="ok-line">✔ 표시할 문제가 없습니다.</div>' + revHtml;
-    return '<ol class="issues">' + list.map(function (it) {
+    var list = base.filter(function (it) { return !levelsShown || levelsShown[it.level]; });
+    var live = list.filter(function (it) { return revd.indexOf(it) < 0; });
+    var okLine = !live.length ? '<div class="ok-line">✔ ' + (list.length ? '남은 문제가 없습니다. (모두 검토 완료)' : '표시할 문제가 없습니다.') + '</div>' : '';
+    if (!list.length) return okLine;
+    return okLine + '<ol class="issues">' + list.map(function (it) {
+      var done = revd.indexOf(it) >= 0;
       var excerpt = it.end > it.start ? rec.text.slice(it.start, it.end) : '';
       var fixTxt = '';
       if (it.fix) {
@@ -59,14 +64,16 @@
           (it.fix.text ? '<ins>' + h(it.fix.text).replace(/ /g, '␣') + '</ins>' : '<i>(삭제)</i>') + '</span>';
       }
       var linkable = it.end > it.start;
-      return '<li class="lv-' + it.level + (linkable ? ' linkable' : '') + '" data-idx="' + res.issues.indexOf(it) + '"' +
+      return '<li class="lv-' + it.level + (linkable ? ' linkable' : '') + (done ? ' is-reviewed' : '') + '" data-idx="' + base.indexOf(it) + '"' +
         (linkable ? ' title="누르면 글에서 이 자리를 보여 줍니다"' : '') + '><span class="badge b-' + it.level + '">' + SR.LEVEL_LABEL[it.level] + '</span>' +
         '<span class="rname">' + h(it.ruleLabel || SR.ruleName(it.rule)) + (SR.ruleSrc(it.rule) ? ' <small>(' + h(SR.ruleSrc(it.rule)) + ')</small>' : '') + '</span>' +
         '<div class="imsg">' + h(it.msg) + (excerpt && !it.fix ? ' <q>' + h(excerpt.length > 40 ? excerpt.slice(0, 40) + '…' : excerpt) + '</q>' : '') + '</div>' +
         fixTxt +
-        (opts.review && it.key ? ' <button type="button" class="small ghost rev" data-rev="' + h(it.key) + '" data-on="1" title="확인해 보니 문제없음 — 다음부터 표시하지 않음 (이 PC에만 저장)">검토 완료</button>' : '') +
+        (opts.review && it.key ? ' <button type="button" class="small ghost rev" data-rev="' + h(it.key) + '" aria-pressed="' + done + '" title="' +
+          (done ? '검토 완료로 표시됨 — 다시 누르면 취소' : '확인해 보니 문제없음 — 회색으로 바뀌고 개수·내보내기에서 빠짐 (이 PC에만 저장)') + '">' +
+          '<span class="rev-check" aria-hidden="true"></span>검토 완료</button>' : '') +
         '</li>';
-    }).join('') + '</ol>' + revHtml;
+    }).join('') + '</ol>';
   };
 
   SR.renderCard = function (rec, res, opts) {
@@ -89,7 +96,7 @@
       '<span class="spacer"></span>' + counts + bytesInfo + '</div>';
     var body = '<div class="card-body">' +
       (rec.clubHeader ? '<div class="clubhead">' + h(rec.clubHeader) + ' <small>(나이스 자동 표기)</small></div>' : '') +
-      '<div class="text marked">' + SR.renderMarked(rec.text || '', res.issues, lv) + '</div>' +
+      '<div class="text marked">' + SR.renderMarked(rec.text || '', SR.issueBase(res, opts), lv, opts.review ? res.reviewed : null) + '</div>' +
       SR.renderIssueList(rec, res, lv, { review: opts.review }) +
       '<div class="fixed-wrap">' +
       '<div class="fixed-head"><b>' + (changed ? '수정본' : '원문') + '</b>' +

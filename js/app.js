@@ -56,7 +56,8 @@
     if (cls && rec.grade + '-' + rec.cls !== cls) return false;
     var q = $('#fSearch').value.trim();
     if (q && (rec.text || '').indexOf(q) < 0 && (rec.subject || '').indexOf(q) < 0) return false;
-    if ($('#fOnlyIssues').checked && !visibleCount(res, lv)) return false;
+    if ($('#fOnlyIssues').checked && !visibleCount(res, lv) &&
+      !(res.reviewed || []).some(function (i) { return lv[i.level]; })) return false; // 검토 완료한 지적이 있는 카드는 남겨 둠
     return true;
   }
 
@@ -148,7 +149,7 @@
     state.reviewCount = 0;
     state.records.forEach(function (rec) {
       var raw = state.raw[rec.id];
-      var res = Object.assign({}, raw, { issues: [], reviewed: [] });
+      var res = Object.assign({}, raw, { issues: [], reviewed: [], all: raw.issues });
       raw.issues.forEach(function (it) {
         it.key = issueKey(rec, it);
         (state.reviewed.has(it.key) ? res.reviewed : res.issues).push(it);
@@ -251,7 +252,7 @@
       meterHtml(tot) +
       '<div class="sum-line muted">오류가 있는 기록 ' + recWithErr + '건</div>' +
       (missCount ? '<div class="sum-line alert">기록 없음(미입력 의심) ' + missCount + '건</div>' : '') + missingTxt +
-      (state.reviewCount ? '<div class="small muted">검토 완료로 숨긴 지적 ' + state.reviewCount + '건 <button type="button" class="small ghost" id="btnResetReview">모두 되돌리기</button></div>' : '');
+      (state.reviewCount ? '<div class="small muted">검토 완료한 지적 ' + state.reviewCount + '건 <button type="button" class="small ghost" id="btnResetReview">모두 되돌리기</button></div>' : '');
   }
 
   // 수준별 막대: 개수만큼 넓어지고, 누르면 그 수준을 보이기/숨기기
@@ -510,11 +511,11 @@
     document.querySelector('.content').addEventListener('click', function (e) {
       var rv = e.target.closest('button.rev');
       if (rv) {
-        var on = rv.getAttribute('data-on') === '1', key = rv.getAttribute('data-rev');
-        var li = rv.closest('.issues li');
-        var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (on && li && !still) { li.classList.add('stamping'); rv.disabled = true; setTimeout(function () { setReviewed(key, true); }, 450); }
-        else setReviewed(key, on);
+        // 토글: 누르면 검토 완료(회색 + 도장), 다시 누르면 취소. 지적은 사라지지 않고 제자리에 남음
+        var key = rv.getAttribute('data-rev'), on = rv.getAttribute('aria-pressed') !== 'true';
+        setReviewed(key, on);
+        var nb = document.querySelector('.content button.rev[data-rev="' + key + '"]');
+        if (nb) { var nli = nb.closest('li'); if (nli) nli.classList.add(on ? 'stamp-in' : 'stamp-out'); nb.focus({ preventScroll: true }); }
         return;
       }
       var c = e.target.closest('button.copy');
