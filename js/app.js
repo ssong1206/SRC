@@ -90,6 +90,86 @@
     return map;
   }
 
+  /* ---------------- 미입력(기록 없음) ---------------- */
+  // 창체·행특 파일을 불러온 반은 명렬의 모든 학생에게 그 영역 기록이 있어야 함.
+  // 없으면 빈 "가상 기록"을 만들어 점검기가 '미입력'으로 표시하게 함 (세특은 선택 입력이라 제외)
+  var REQUIRED_AREAS = ['자율', '동아리', '진로', '행특'];
+  function missingRecords(records) {
+    var classAreas = {}, students = {}, has = {};
+    records.forEach(function (r) {
+      var ck = r.grade + '-' + r.cls;
+      if (r.area !== '세특') {
+        (classAreas[ck] = classAreas[ck] || {})[r.area] = true;
+        var sk = SR.studentKey(r);
+        if (!students[sk] || (!students[sk].name && r.name)) students[sk] = { grade: r.grade, cls: r.cls, num: r.num, name: r.name || '', ck: ck };
+      }
+      has[SR.studentKey(r) + '|' + r.area] = true;
+    });
+    var out = [];
+    Object.keys(students).forEach(function (sk) {
+      var st = students[sk];
+      REQUIRED_AREAS.forEach(function (area) {
+        if (!classAreas[st.ck][area] || has[sk + '|' + area]) return;
+        out.push({ id: 'miss|' + sk + '|' + area, file: '', grade: st.grade, cls: st.cls, num: st.num, name: st.name,
+          area: area, subject: area === '동아리' ? '(기록 없음)' : '', semester: '', field: '특기사항',
+          autonomous: false, raw: '', text: '', synthetic: true });
+      });
+    });
+    return out;
+  }
+
+  /* ---------------- 검토 완료 표시 ---------------- */
+  // 사람이 확인하고 "문제없음"으로 판단한 지적을 기억해 다음에 다시 띄우지 않음.
+  // 이 PC 브라우저(localStorage)에 해시값만 저장 (학생 글이나 이름은 저장하지 않음)
+  var REVIEW_KEY = 'sr-reviewed-v1';
+  state.reviewed = (function () {
+    try { return new Set(JSON.parse(localStorage.getItem(REVIEW_KEY) || '[]')); } catch (e) { return new Set(); }
+  })();
+  function saveReviewed() {
+    try { localStorage.setItem(REVIEW_KEY, JSON.stringify(Array.from(state.reviewed))); } catch (e) { toast('검토 표시를 저장하지 못했습니다.'); }
+  }
+  function hash53(str) { // cyrb53
+    var h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (var i = 0; i < str.length; i++) {
+      var ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  }
+  function issueKey(rec, it) {
+    return hash53([SR.studentKey(rec), rec.area, rec.subject, rec.semester, rec.field, it.rule, it.msg,
+      (rec.text || '').slice(it.start, it.end)].join('\u0001'));
+  }
+  /** 점검 결과(state.raw)에서 검토 완료한 지적을 빼고 개수·수정본을 다시 계산 */
+  function deriveResults() {
+    var out = {};
+    state.reviewCount = 0;
+    state.records.forEach(function (rec) {
+      var raw = state.raw[rec.id];
+      var res = Object.assign({}, raw, { issues: [], reviewed: [] });
+      raw.issues.forEach(function (it) {
+        it.key = issueKey(rec, it);
+        (state.reviewed.has(it.key) ? res.reviewed : res.issues).push(it);
+      });
+      state.reviewCount += res.reviewed.length;
+      res.fixed = SR.applyFixes(rec.text || '', res.issues);
+      res.maxLevel = res.issues.reduce(function (m, i) { return SR.LEVEL_RANK[i.level] > SR.LEVEL_RANK[m] ? i.level : m; }, 'none');
+      res.count = { error: 0, warn: 0, info: 0 };
+      res.issues.forEach(function (i) { res.count[i.level]++; });
+      out[rec.id] = res;
+    });
+    state.results = out;
+  }
+  function setReviewed(key, on) {
+    if (on) state.reviewed.add(key); else state.reviewed.delete(key);
+    saveReviewed();
+    deriveResults();
+    renderSummary();
+    renderAll();
+  }
+
   /* ---------------- 파일 ---------------- */
   async function addFiles(fileList) {
     var files = Array.prototype.slice.call(fileList).filter(function (f) { return /\.xlsx$/i.test(f.name); });
@@ -113,7 +193,9 @@
   function rebuild() {
     state.records = [];
     state.files.forEach(function (f) { if (f.parsed) state.records = state.records.concat(f.parsed.records); });
-    state.results = SR.checkAll(state.records, state.C);
+    state.records = state.records.concat(missingRecords(state.records));
+    state.raw = SR.checkAll(state.records, state.C);
+    deriveResults();
     // 없어진 기록의 체크는 정리
     var ids = new Set(state.records.map(function (r) { return r.id; }));
     state.checked.forEach(function (id) { if (!ids.has(id)) state.checked.delete(id); });
@@ -151,7 +233,9 @@
     if (!state.records.length) { el.innerHTML = '파일을 불러오면 점검 결과가 표시됩니다.'; el.className = 'summary muted'; return; }
     el.className = 'summary';
     var tot = { error: 0, warn: 0, info: 0 }, recWithErr = 0;
+    var missCount = 0;
     state.records.forEach(function (r) {
+      if (r.synthetic && state.results[r.id].count.error) missCount++;
       var c = state.results[r.id].count;
       tot.error += c.error; tot.warn += c.warn; tot.info += c.info;
       if (c.error) recWithErr++;
@@ -163,9 +247,11 @@
       return ro[k].missing.length ? '<div class="small">' + h(k) + '반 결번: ' + ro[k].missing.join(', ') + '번</div>' : '';
     }).join('');
     el.innerHTML =
-      '<div class="sum-grid"><div><b>' + state.files.length + '</b><small>파일</small></div><div><b>' + studentCount + '</b><small>학생</small></div><div><b>' + state.records.length + '</b><small>기록</small></div></div>' +
+      '<div class="sum-grid"><div><b>' + state.files.length + '</b><small>파일</small></div><div><b>' + studentCount + '</b><small>학생</small></div><div><b>' + state.records.filter(function (r) { return !r.synthetic; }).length + '</b><small>기록</small></div></div>' +
       '<div class="sum-badges"><span class="badge b-error">오류 ' + tot.error + '</span><span class="badge b-warn">확인 필요 ' + tot.warn + '</span><span class="badge b-info">참고 ' + tot.info + '</span></div>' +
-      '<div class="small muted">오류가 있는 기록 ' + recWithErr + '건</div>' + missingTxt;
+      '<div class="small muted">오류가 있는 기록 ' + recWithErr + '건</div>' +
+      (missCount ? '<div class="small"><b>기록 없음(미입력 의심) ' + missCount + '건</b></div>' : '') + missingTxt +
+      (state.reviewCount ? '<div class="small muted">검토 완료로 숨긴 지적 ' + state.reviewCount + '건 <button type="button" class="small ghost" id="btnResetReview">모두 되돌리기</button></div>' : '');
   }
 
   /* ---------------- 목록 + 상세 ---------------- */
@@ -273,7 +359,7 @@
     container.innerHTML = '<div class="detail-head"><h3>' + h(heading) + '</h3><span class="muted small">' + shown.length + '건 표시' +
       (hidden ? ' · ' + hidden + '건은 보기 조건에 따라 숨김' : '') + '</span></div>' +
       (shown.length ? shown.map(function (r) {
-        return SR.renderCard(r, state.results[r.id], { levels: lv, checkbox: true, checked: state.checked.has(r.id) });
+        return SR.renderCard(r, state.results[r.id], { levels: lv, checkbox: true, checked: state.checked.has(r.id), review: true });
       }).join('') : '<p class="muted pad">조건에 맞는 항목이 없습니다. (왼쪽의 "문제가 있는 항목만 보기"를 끄면 모두 보입니다)</p>');
   }
 
@@ -399,6 +485,8 @@
     });
 
     document.querySelector('.content').addEventListener('click', function (e) {
+      var rv = e.target.closest('button.rev');
+      if (rv) { setReviewed(rv.getAttribute('data-rev'), rv.getAttribute('data-on') === '1'); return; }
       var c = e.target.closest('button.copy');
       if (c) {
         var rec = state.records.find(function (r) { return r.id === c.getAttribute('data-id'); });
@@ -422,6 +510,11 @@
     });
     $('#btnUncheckAll').addEventListener('click', function () { state.checked.clear(); renderAll(); });
     $('#btnExport').addEventListener('click', exportChecked);
+    $('#summary').addEventListener('click', function (e) {
+      if (!e.target.closest('#btnResetReview')) return;
+      if (!confirm('이 PC에 저장된 검토 완료 표시를 모두 지울까요? 숨겼던 지적이 다시 나타납니다.')) return;
+      state.reviewed.clear(); saveReviewed(); deriveResults(); renderSummary(); renderAll();
+    });
   }
 
   bind();

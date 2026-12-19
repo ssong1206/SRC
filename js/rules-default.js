@@ -136,7 +136,7 @@
       forbidden: true, caution: true, contest: true, bytes: true, ending: true, period: true,
       spaces: true, punct: true, english: true, dateFormat: true, activityDate: true,
       officerFormat: true, officerTerm: true, officerFirstLine: true, officerName: true,
-      subjectLeader: true, noActivity: true, hope: true, duplicate: true, midPeriod: true
+      subjectLeader: true, noActivity: true, hope: true, duplicate: true, midPeriod: true, missing: true
     }
   };
 
@@ -144,6 +144,7 @@
     { id: 'forbidden', name: '금지어', src: '교육청' },
     { id: 'contest', name: "'대회' 용어 사용", src: '교육청' },
     { id: 'caution', name: '주의어', src: '사용자' },
+    { id: 'missing', name: '미입력(빈칸·기록 없음)', src: '점검' },
     { id: 'bytes', name: '입력 가능 글자 수(바이트) 초과', src: '교육청' },
     { id: 'ending', name: '명사형 어미로 문장 종결', src: '교육청' },
     { id: 'period', name: '문장 끝 마침표', src: '학교' },

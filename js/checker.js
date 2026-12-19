@@ -529,8 +529,15 @@
       checkEndings(t, C, issues);
       checkDatesAndOfficers(rec, t, C, issues);
       if (R.noActivity) checkNoActivity(t, C, issues);
-    } else {
-      issues.push({ rule: 'ending', level: 'error', start: 0, end: 0, msg: '특기사항이 비어 있음' });
+    } else if (R.missing !== false) {
+      if (rec.synthetic) {
+        issues.push({ rule: 'missing', level: 'error', start: 0, end: 0,
+          msg: '이 학생의 ' + (SR.AREA_LABEL[rec.area] || rec.area) + ' 기록이 엑셀에 없음 — 미입력인지, 엑셀을 내려받을 때 빠졌는지 확인' });
+      } else if (rec.area === '세특') {
+        issues.push({ rule: 'missing', level: 'info', start: 0, end: 0, msg: '세특이 비어 있음 (입력하지 않은 학생이면 문제없음. 10% 인원에는 포함되지 않음)' });
+      } else {
+        issues.push({ rule: 'missing', level: 'error', start: 0, end: 0, msg: '특기사항이 비어 있음 (미입력)' });
+      }
     }
 
     return dedupe(issues);

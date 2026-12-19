@@ -131,3 +131,10 @@ ins{color:var(--green);background:#d1fae5;text-decoration:none;border-radius:3px
 /* 항목별 목록의 반별 하위 분류 */
 .list-item.sub{padding-left:28px;font-size:12.5px;color:#4b5563}
 .list-item.sub.sel{color:var(--text)}
+
+/* 검토 완료 */
+button.rev{margin-left:6px;padding:1px 8px;font-size:11.5px;vertical-align:middle}
+details.reviewed{margin:4px 0 8px;font-size:12.5px;color:#4b5563}
+details.reviewed summary{cursor:pointer;color:#6b7280}
+details.reviewed ul{margin:6px 0;padding-left:18px}
+details.reviewed li{margin:4px 0}

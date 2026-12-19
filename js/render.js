@@ -38,9 +38,17 @@
     return out || '<span class="muted">(내용 없음)</span>';
   };
 
-  SR.renderIssueList = function (rec, res, levelsShown) {
+  /** opts.review: 화면에서만 [검토 완료] 버튼과 검토 완료 목록을 보여 줌 (내보내기에는 넣지 않음) */
+  SR.renderIssueList = function (rec, res, levelsShown, opts) {
+    opts = opts || {};
     var list = res.issues.filter(function (it) { return !levelsShown || levelsShown[it.level]; });
-    if (!list.length) return '<div class="ok-line">✔ 표시할 문제가 없습니다.</div>';
+    var revd = opts.review ? (res.reviewed || []) : [];
+    var revHtml = revd.length ? '<details class="reviewed"><summary>검토 완료 ' + revd.length + '건 (문제없음으로 표시함)</summary><ul>' +
+      revd.map(function (it) {
+        return '<li><span class="badge b-' + it.level + '">' + SR.LEVEL_LABEL[it.level] + '</span> ' + h(it.ruleLabel || SR.ruleName(it.rule)) +
+          ' — <span class="muted">' + h(it.msg) + '</span> <button type="button" class="small ghost rev" data-rev="' + h(it.key) + '" data-on="0">되돌리기</button></li>';
+      }).join('') + '</ul></details>' : '';
+    if (!list.length) return '<div class="ok-line">✔ 표시할 문제가 없습니다.</div>' + revHtml;
     return '<ol class="issues">' + list.map(function (it) {
       var excerpt = it.end > it.start ? rec.text.slice(it.start, it.end) : '';
       var fixTxt = '';
@@ -53,8 +61,10 @@
       return '<li class="lv-' + it.level + '"><span class="badge b-' + it.level + '">' + SR.LEVEL_LABEL[it.level] + '</span>' +
         '<span class="rname">' + h(it.ruleLabel || SR.ruleName(it.rule)) + (SR.ruleSrc(it.rule) ? ' <small>(' + h(SR.ruleSrc(it.rule)) + ')</small>' : '') + '</span>' +
         '<div class="imsg">' + h(it.msg) + (excerpt && !it.fix ? ' <q>' + h(excerpt.length > 40 ? excerpt.slice(0, 40) + '…' : excerpt) + '</q>' : '') + '</div>' +
-        fixTxt + '</li>';
-    }).join('') + '</ol>';
+        fixTxt +
+        (opts.review && it.key ? ' <button type="button" class="small ghost rev" data-rev="' + h(it.key) + '" data-on="1" title="확인해 보니 문제없음 — 다음부터 표시하지 않음 (이 PC에만 저장)">검토 완료</button>' : '') +
+        '</li>';
+    }).join('') + '</ol>' + revHtml;
   };
 
   SR.renderCard = function (rec, res, opts) {
@@ -78,7 +88,7 @@
     var body = '<div class="card-body">' +
       (rec.clubHeader ? '<div class="clubhead">' + h(rec.clubHeader) + ' <small>(나이스 자동 표기)</small></div>' : '') +
       '<div class="text marked">' + SR.renderMarked(rec.text || '', res.issues, lv) + '</div>' +
-      SR.renderIssueList(rec, res, lv) +
+      SR.renderIssueList(rec, res, lv, { review: opts.review }) +
       '<div class="fixed-wrap">' +
       '<div class="fixed-head"><b>' + (changed ? '수정본' : '원문') + '</b>' +
       (changed ? '<small class="muted"> 자동으로 고칠 수 있는 부분만 반영됨. 나머지는 직접 고쳐 주세요.</small>' : '') +
