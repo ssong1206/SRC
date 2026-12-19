@@ -33,3 +33,12 @@
 | `js/checker.js` | 점검 엔진 |
 | `js/render.js`, `js/export.js` | 결과 표시, HTML 내보내기 |
 | `js/settings.js`, `js/app.js` | 설정 탭, 화면 동작 |
+
+## 깃허브에 올리기 전 개인정보 검사 (훅)
+
+`git push` 직전에 `tools/privacy_check.py` 가 자동으로 돌아, 학생 개인정보가 섞여 있으면 업로드를 막습니다. 검사는 이 PC 안에서만 하고, 찾은 이름·문장은 `김○○`처럼 가려서 보여 줍니다.
+
+- **막는 것**: 엑셀·CSV·PDF·한글·JSON·워드·압축 파일, 확장자만 바꾼 엑셀/PDF/한글 파일, `생기부점검_*.html`, 원본 엑셀에 있는 학생·교사 이름과 학교 이름, 특기사항 문장(18자 이상 일치), 휴대전화·주민등록번호·개인 이메일. 과거 커밋과 커밋 메시지까지 검사합니다.
+- **대조 자료**: 저장소 옆 `생기부 자료` 폴더의 엑셀(기본값). `privacy-local.txt`(깃허브에 올라가지 않음)에서 `dir=`(폴더), `word=`(막을 단어), `allow=`(이름으로 잘못 잡힌 낱말 허용)을 고칠 수 있습니다.
+- **연결 방법**: 새로 내려받은(clone) 곳에서는 한 번만 `git config core.hooksPath .githooks` 를 실행하세요. Claude Code에서는 `.claude/settings.json` 의 훅이 `git push` 명령을 미리 검사합니다.
+- **직접 검사**: `python3 tools/privacy_check.py`

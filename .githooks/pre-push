@@ -1,0 +1,4 @@
+#!/bin/sh
+# 깃허브에 올리기 전 학생 개인정보 검사. 의심되는 내용이 있으면 push 를 막는다.
+root="$(git rev-parse --show-toplevel)" || exit 1
+exec python3 -I "$root/tools/privacy_check.py" --pre-push

@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/tools/privacy_check.py\" --claude-hook",
+            "timeout": 60,
+            "statusMessage": "깃허브 업로드 전 학생 개인정보 검사 중..."
+          }
+        ]
+      }
+    ]
+  }
+}

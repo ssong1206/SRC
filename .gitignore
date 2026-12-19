@@ -8,3 +8,8 @@
 *.hwpx
 생기부점검_*.html
 .DS_Store
+# 개인정보 검사용 로컬 설정(학교 이름 등 금지 단어) — 올리지 않음
+privacy-local.txt
+# Claude Code 프로젝트 훅 설정은 올림(개인정보 없음)
+!.claude/settings.json
+.claude/settings.local.json
