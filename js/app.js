@@ -248,10 +248,23 @@
     }).join('');
     el.innerHTML =
       '<div class="sum-grid"><div><b>' + state.files.length + '</b><small>파일</small></div><div><b>' + studentCount + '</b><small>학생</small></div><div><b>' + state.records.filter(function (r) { return !r.synthetic; }).length + '</b><small>기록</small></div></div>' +
-      '<div class="sum-badges"><span class="badge b-error">오류 ' + tot.error + '</span><span class="badge b-warn">확인 필요 ' + tot.warn + '</span><span class="badge b-info">참고 ' + tot.info + '</span></div>' +
-      '<div class="small muted">오류가 있는 기록 ' + recWithErr + '건</div>' +
-      (missCount ? '<div class="small"><b>기록 없음(미입력 의심) ' + missCount + '건</b></div>' : '') + missingTxt +
+      meterHtml(tot) +
+      '<div class="sum-line muted">오류가 있는 기록 ' + recWithErr + '건</div>' +
+      (missCount ? '<div class="sum-line alert">기록 없음(미입력 의심) ' + missCount + '건</div>' : '') + missingTxt +
       (state.reviewCount ? '<div class="small muted">검토 완료로 숨긴 지적 ' + state.reviewCount + '건 <button type="button" class="small ghost" id="btnResetReview">모두 되돌리기</button></div>' : '');
+  }
+
+  // 수준별 막대: 개수만큼 넓어지고, 누르면 그 수준을 보이기/숨기기
+  function meterHtml(tot) {
+    var lv = levels();
+    var all = tot.error + tot.warn + tot.info || 1;
+    return '<p class="meter-cap">눌러서 보이기·숨기기</p><div class="meter" role="group" aria-label="수준별 지적 수">' +
+      [['error', '오류'], ['warn', '확인 필요'], ['info', '참고']].map(function (x) {
+        var n = tot[x[0]];
+        return '<button type="button" class="seg seg-' + x[0] + '" data-lv="' + x[0] + '" aria-pressed="' + (lv[x[0]] ? 'true' : 'false') + '"' +
+          ' style="flex-grow:' + (0.6 + 3 * n / all).toFixed(2) + '" title="' + x[1] + ' ' + n + '건 — 눌러서 ' + (lv[x[0]] ? '숨기기' : '보이기') + '">' +
+          '<b>' + n + '</b><span>' + x[1] + '</span></button>';
+      }).join('') + '</div>';
   }
 
   /* ---------------- 목록 + 상세 ---------------- */
@@ -282,7 +295,8 @@
           if (SR.studentKey(r) !== key) return;
           state.results[r.id].issues.forEach(function (i) { cnt[i.level]++; });
         });
-        html += '<button type="button" class="list-item' + (state.selStudent === key ? ' sel' : '') + '" data-student="' + key + '">' +
+        var tick = lv.error && cnt.error ? ' has-error' : lv.warn && cnt.warn ? ' has-warn' : '';
+        html += '<button type="button" class="list-item' + tick + (state.selStudent === key ? ' sel' : '') + '" data-student="' + key + '">' +
           '<span>' + n + '번' + (m.names[n] ? ' ' + h(m.names[n]) : '') + '</span><span class="cnts">' + countBadges(cnt, lv) + '</span></button>';
       }
     });
@@ -335,14 +349,16 @@
       html += '<div class="list-group">' + h(sec[1]) + '</div>';
       keys.forEach(function (k) {
         var g = groups[k];
-        html += '<button type="button" class="list-item' + (state.selItem === k ? ' sel' : '') + '" data-item="' + h(k) + '">' +
+        var gtick = lv.error && g.cnt.error ? ' has-error' : lv.warn && g.cnt.warn ? ' has-warn' : '';
+        html += '<button type="button" class="list-item' + gtick + (state.selItem === k ? ' sel' : '') + '" data-item="' + h(k) + '">' +
           '<span>' + h(itemTitle(k)) + ' <small class="muted">' + Object.keys(g.n).length + '명</small></span><span class="cnts">' + countBadges(g.cnt, lv) + '</span></button>';
         if (CLASS_SPLIT_AREAS[k]) {
           Object.keys(g.byClass).sort(function (a, b) {
             var x = a.split('-').map(Number), y = b.split('-').map(Number); return x[0] - y[0] || x[1] - y[1];
           }).forEach(function (ck) {
             var sub = g.byClass[ck], sk = k + '@' + ck;
-            html += '<button type="button" class="list-item sub' + (state.selItem === sk ? ' sel' : '') + '" data-item="' + h(sk) + '">' +
+            var stick = lv.error && sub.cnt.error ? ' has-error' : lv.warn && sub.cnt.warn ? ' has-warn' : '';
+            html += '<button type="button" class="list-item sub' + stick + (state.selItem === sk ? ' sel' : '') + '" data-item="' + h(sk) + '">' +
               '<span>' + h(classLabel(ck)) + ' <small class="muted">' + Object.keys(sub.n).length + '명</small></span><span class="cnts">' + countBadges(sub.cnt, lv) + '</span></button>';
           });
         }
@@ -418,6 +434,12 @@
 
   function updateCheckedCount() {
     $('#checkedCount').textContent = '체크한 항목 ' + state.checked.size + '개';
+    var ex = $('#btnExport'), c = ex.querySelector('.count');
+    if (c.textContent !== String(state.checked.size)) {
+      c.textContent = state.checked.size;
+      ex.classList.remove('bump'); void ex.offsetWidth; ex.classList.add('bump');
+    }
+    ex.setAttribute('aria-disabled', state.checked.size ? 'false' : 'true');
   }
 
   /* ---------------- 내보내기 ---------------- */
@@ -463,7 +485,8 @@
       rebuild();
     });
 
-    ['#fClass', '#fError', '#fWarn', '#fInfo', '#fOnlyIssues'].forEach(function (s) { $(s).addEventListener('change', renderAll); });
+    ['#fClass', '#fOnlyIssues'].forEach(function (s) { $(s).addEventListener('change', renderAll); });
+    ['#fError', '#fWarn', '#fInfo'].forEach(function (s) { $(s).addEventListener('change', function () { renderSummary(); renderAll(); }); });
     var t; $('#fSearch').addEventListener('input', function () { clearTimeout(t); t = setTimeout(renderAll, 200); });
 
     document.querySelectorAll('.tab').forEach(function (b) {
@@ -486,7 +509,14 @@
 
     document.querySelector('.content').addEventListener('click', function (e) {
       var rv = e.target.closest('button.rev');
-      if (rv) { setReviewed(rv.getAttribute('data-rev'), rv.getAttribute('data-on') === '1'); return; }
+      if (rv) {
+        var on = rv.getAttribute('data-on') === '1', key = rv.getAttribute('data-rev');
+        var li = rv.closest('.issues li');
+        var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (on && li && !still) { li.classList.add('stamping'); rv.disabled = true; setTimeout(function () { setReviewed(key, true); }, 450); }
+        else setReviewed(key, on);
+        return;
+      }
       var c = e.target.closest('button.copy');
       if (c) {
         var rec = state.records.find(function (r) { return r.id === c.getAttribute('data-id'); });
@@ -511,6 +541,13 @@
     $('#btnUncheckAll').addEventListener('click', function () { state.checked.clear(); renderAll(); });
     $('#btnExport').addEventListener('click', exportChecked);
     $('#summary').addEventListener('click', function (e) {
+      var seg = e.target.closest('.seg[data-lv]');
+      if (seg) {
+        var box = $({ error: '#fError', warn: '#fWarn', info: '#fInfo' }[seg.getAttribute('data-lv')]);
+        box.checked = !box.checked;
+        box.dispatchEvent(new Event('change'));
+        return;
+      }
       if (!e.target.closest('#btnResetReview')) return;
       if (!confirm('이 PC에 저장된 검토 완료 표시를 모두 지울까요? 숨겼던 지적이 다시 나타납니다.')) return;
       state.reviewed.clear(); saveReviewed(); deriveResults(); renderSummary(); renderAll();

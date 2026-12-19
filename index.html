@@ -14,8 +14,15 @@
     <h1>생기부 점검기</h1>
     <span class="sub">2026 학교생활기록부 기재요령(교육청 · 학교) 기준</span>
   </div>
+  <div class="fontsize" role="group" aria-labelledby="fsLabel">
+    <span id="fsLabel" class="fs-label">글씨 크기</span>
+    <button type="button" class="fs-step small-a" data-step="-1" aria-label="글씨 작게">가</button>
+    <input type="range" id="fontScale" min="85" max="160" step="5" value="100" aria-labelledby="fsLabel" aria-valuetext="100%">
+    <button type="button" class="fs-step big-a" data-step="1" aria-label="글씨 크게">가</button>
+    <output id="fsOut" class="fs-out" for="fontScale">100%</output>
+  </div>
   <div class="privacy" title="엑셀 파일은 이 컴퓨터의 브라우저 안에서만 읽습니다. 인터넷으로 전송하는 기능이 없으며, 보안정책으로 외부 통신 자체를 막아 두었습니다.">
-    <span class="lock">🔒</span> 오프라인 처리 · 외부 전송 차단
+    이 PC 안에서만 처리 (외부 전송 차단)
   </div>
 </header>
 
@@ -34,6 +41,10 @@
       </div>
     </section>
 
+    <section class="panel" id="summaryPanel">
+      <h2>점검 결과</h2>
+      <div id="summary" class="summary muted">파일을 불러오면 점검 결과가 표시됩니다.</div>
+    </section>
     <section class="panel">
       <h2>2. 보기 조건</h2>
       <label class="field">반
@@ -50,10 +61,6 @@
       </label>
     </section>
 
-    <section class="panel" id="summaryPanel">
-      <h2>요약</h2>
-      <div id="summary" class="summary muted">파일을 불러오면 점검 결과가 표시됩니다.</div>
-    </section>
   </aside>
 
   <section class="content">
@@ -70,7 +77,7 @@
       <button id="btnCheckVisibleIssues" class="ghost small" type="button">보이는 항목 중 오류·확인필요 모두 체크</button>
       <button id="btnCheckVisible" class="ghost small" type="button">보이는 항목 모두 체크</button>
       <button id="btnUncheckAll" class="ghost small" type="button">체크 모두 해제</button>
-      <button id="btnExport" class="primary small" type="button">체크한 항목 HTML로 내보내기</button>
+      <button id="btnExport" class="primary small" type="button">체크한 항목 HTML로 내보내기 <span class="count">0</span></button>
     </div>
 
     <div id="tab-student" class="tabpane active">
@@ -98,6 +105,8 @@
           <li>나이스에서 <b>과목별 세부능력 및 특기사항</b>, <b>창의적체험활동</b>, <b>행동특성 및 종합의견</b>을 엑셀(.xlsx)로 내려받습니다. 반마다 내려받은 파일을 한꺼번에 넣어도 됩니다.</li>
           <li><b>학생별</b> 탭에서는 학생 한 명의 모든 기록을, <b>항목별</b> 탭에서는 과목·동아리·영역별로 모든 학생의 기록을 봅니다.</li>
           <li>색으로 표시된 곳에 마우스를 올리면 오류 원인이 보입니다. 카드 아래에 <b>오류 원인</b>과 <b>수정본</b>이 함께 나옵니다.</li>
+          <li>왼쪽 <b>점검 결과</b>의 빨강·노랑·파랑 막대는 오류·확인 필요·참고 개수입니다. 막대를 누르면 그 수준을 보이거나 숨깁니다. 카드 아래 지적을 누르면 글 속 그 자리로 이동해 깜빡입니다.</li>
+          <li>오른쪽 위 <b>글씨 크기</b> 막대(또는 Alt + = / Alt + -)로 화면 글씨를 85~160%로 바꿀 수 있습니다. 이 PC 브라우저에 기억됩니다.</li>
           <li><b>수정본 복사</b>를 누르면 줄바꿈까지 복원된 글이 복사되어 나이스 입력칸에 바로 붙여 넣을 수 있습니다.</li>
           <li>담당 선생님께 나눠 줄 때는 항목별 탭에서 과목(동아리)을 고르고, 카드를 체크한 뒤 <b>체크한 항목 HTML로 내보내기</b>를 누르세요. 체크한 카드만 담긴 HTML 파일이 저장됩니다.</li>
           <li>창체·행특 파일을 불러온 반은 명렬의 모든 학생에게 그 기록이 있는지 확인합니다. 칸이 비었거나 기록 행이 아예 없으면 <b>미입력</b> 오류로 표시합니다. (세특은 선택 입력이라 제외)</li>
@@ -126,5 +135,6 @@
 <script src="js/export.js"></script>
 <script src="js/settings.js"></script>
 <script src="js/app.js"></script>
+<script src="js/ui.js"></script>
 </body>
 </html>

@@ -58,7 +58,9 @@
           (before ? '<del>' + h(before).replace(/ /g, '␣') + '</del>' : '<i>(삽입)</i>') + ' → ' +
           (it.fix.text ? '<ins>' + h(it.fix.text).replace(/ /g, '␣') + '</ins>' : '<i>(삭제)</i>') + '</span>';
       }
-      return '<li class="lv-' + it.level + '"><span class="badge b-' + it.level + '">' + SR.LEVEL_LABEL[it.level] + '</span>' +
+      var linkable = it.end > it.start;
+      return '<li class="lv-' + it.level + (linkable ? ' linkable' : '') + '" data-idx="' + res.issues.indexOf(it) + '"' +
+        (linkable ? ' title="누르면 글에서 이 자리를 보여 줍니다"' : '') + '><span class="badge b-' + it.level + '">' + SR.LEVEL_LABEL[it.level] + '</span>' +
         '<span class="rname">' + h(it.ruleLabel || SR.ruleName(it.rule)) + (SR.ruleSrc(it.rule) ? ' <small>(' + h(SR.ruleSrc(it.rule)) + ')</small>' : '') + '</span>' +
         '<div class="imsg">' + h(it.msg) + (excerpt && !it.fix ? ' <q>' + h(excerpt.length > 40 ? excerpt.slice(0, 40) + '…' : excerpt) + '</q>' : '') + '</div>' +
         fixTxt +
