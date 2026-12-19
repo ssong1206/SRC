@@ -69,6 +69,8 @@
         '<span class="rname">' + h(it.ruleLabel || SR.ruleName(it.rule)) + (SR.ruleSrc(it.rule) ? ' <small>(' + h(SR.ruleSrc(it.rule)) + ')</small>' : '') + '</span>' +
         '<div class="imsg">' + h(it.msg) + (excerpt && !it.fix ? ' <q>' + h(excerpt.length > 40 ? excerpt.slice(0, 40) + '…' : excerpt) + '</q>' : '') + '</div>' +
         fixTxt +
+        (opts.checklist ? ' <button type="button" class="rev" data-chk="1" aria-pressed="false" title="고친 뒤 눌러 체크 — 다시 누르면 취소">' +
+          '<span class="rev-check" aria-hidden="true"></span>검토 완료</button>' : '') +
         (opts.review && it.key ? ' <button type="button" class="small ghost rev" data-rev="' + h(it.key) + '" aria-pressed="' + done + '" title="' +
           (done ? '검토 완료로 표시됨 — 다시 누르면 취소' : '확인해 보니 문제없음 — 회색으로 바뀌고 개수·내보내기에서 빠짐 (이 PC에만 저장)') + '">' +
           '<span class="rev-check" aria-hidden="true"></span>검토 완료</button>' : '') +
@@ -97,7 +99,7 @@
     var body = '<div class="card-body">' +
       (rec.clubHeader ? '<div class="clubhead">' + h(rec.clubHeader) + ' <small>(나이스 자동 표기)</small></div>' : '') +
       '<div class="text marked">' + SR.renderMarked(rec.text || '', SR.issueBase(res, opts), lv, opts.review ? res.reviewed : null) + '</div>' +
-      SR.renderIssueList(rec, res, lv, { review: opts.review }) +
+      SR.renderIssueList(rec, res, lv, { review: opts.review, checklist: opts.checklist }) +
       '<div class="fixed-wrap">' +
       '<div class="fixed-head"><b>' + (changed ? '수정본' : '원문') + '</b>' +
       (changed ? '<small class="muted"> 자동으로 고칠 수 있는 부분만 반영됨. 나머지는 직접 고쳐 주세요.</small>' : '') +
