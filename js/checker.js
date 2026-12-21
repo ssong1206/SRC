@@ -251,6 +251,9 @@
     while ((m = re.exec(t))) {
       var w = m[0];
       if (C.allowedEng[w] || C.allowedEngUpper[w.toUpperCase()]) continue;
+      // 앞에 붙은 숫자까지 합쳐 허용 단어인지 확인 (예: 3D) — 10cm 같은 단위는 위에서 이미 통과
+      var d = /[0-9]+$/.exec(t.slice(Math.max(0, m.index - 4), m.index));
+      if (d) { var dw = d[0] + w; if (C.allowedEng[dw] || C.allowedEngUpper[dw.toUpperCase()]) continue; }
       issues.push({ rule: 'english', level: 'warn', start: m.index, end: m.index + w.length,
         msg: '영문 "' + w + '" — 문자는 한글로(부득이한 경우만 영문). 허용 단어라면 [설정]에 추가' });
     }
