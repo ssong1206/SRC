@@ -92,7 +92,7 @@
     forbidden: forbidden,
     caution: caution,
     // 기재요령: 일반화된 명사(CEO, PD, UCC, IT, POP, CF, TV, PAPS, SNS, PPT, AI 등), 단위 등은 영문 허용
-    allowedEnglish: 'CEO, PD, UCC, IT, POP, CF, TV, PAPS, SNS, PPT, AI, cm, mm, m, km, g, kg, mg, L, mL, ml, kcal, cal, W, V, A, Hz',
+    allowedEnglish: 'CEO, PD, UCC, IT, POP, CF, TV, PAPS, SNS, PPT, AI, VR, AR, cm, mm, m, km, g, kg, mg, L, mL, ml, kcal, cal, W, V, A, Hz',
     // 나이스 입력창에서 키보드로 입력하는 반각 문장부호
     allowedPunct: ". , ' \" ( ) - ~ : / ? ! % + = < >",
     byteLimits: { '자율': 1500, '동아리': 1500, '진로': 1500, '세특': 1500, '행특': 900 },
