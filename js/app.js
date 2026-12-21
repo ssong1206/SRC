@@ -77,7 +77,7 @@
       var m = map[k] = map[k] || { key: k, grade: r.grade, cls: r.cls, nums: {}, names: {}, hasRoster: false };
       m.nums[r.num] = true;
       if (r.name) m.names[r.num] = r.name;
-      if (r.area !== '세특') m.hasRoster = true; // 창체·행특은 반 전체 학생이 나옴
+      if (r.area !== '세특' && r.area !== '영재') m.hasRoster = true; // 창체·행특은 반 전체 학생이 나옴 (세특·영재는 해당 학생만)
     });
     Object.keys(map).forEach(function (k) {
       var m = map[k];
@@ -99,7 +99,7 @@
     var classAreas = {}, students = {}, has = {};
     records.forEach(function (r) {
       var ck = r.grade + '-' + r.cls;
-      if (r.area !== '세특') {
+      if (r.area !== '세특' && r.area !== '영재') {
         (classAreas[ck] = classAreas[ck] || {})[r.area] = true;
         var sk = SR.studentKey(r);
         if (!students[sk] || (!students[sk].name && r.name)) students[sk] = { grade: r.grade, cls: r.cls, num: r.num, name: r.name || '', ck: ck };
@@ -310,7 +310,7 @@
     return r.area;
   }
   // 반별 하위 분류 키: "자율@2-2" (자율·자치활동, 진로활동, 행동특성 및 종합의견)
-  var CLASS_SPLIT_AREAS = { '자율': true, '진로': true, '행특': true };
+  var CLASS_SPLIT_AREAS = { '자율': true, '진로': true, '행특': true, '영재': true };
   function splitItemKey(key) {
     var at = key.indexOf('@');
     return at < 0 ? { base: key, cls: '' } : { base: key.slice(0, at), cls: key.slice(at + 1) };
@@ -339,7 +339,7 @@
       sub.n[SR.studentKey(r)] = true;
       state.results[r.id].issues.forEach(function (i) { g.cnt[i.level]++; sub.cnt[i.level]++; });
     });
-    var sections = [['자율', '창의적 체험활동'], ['동아리', '동아리활동(동아리별)'], ['세특', '과목별 세부능력 및 특기사항'], ['행특', '행동특성 및 종합의견']];
+    var sections = [['자율', '창의적 체험활동'], ['동아리', '동아리활동(동아리별)'], ['세특', '과목별 세부능력 및 특기사항'], ['행특', '행동특성 및 종합의견'], ['영재', '영재교육 기록사항']];
     var html = '';
     sections.forEach(function (sec) {
       var keys = Object.keys(groups).filter(function (k) {

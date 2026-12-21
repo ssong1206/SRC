@@ -8,12 +8,12 @@
   'use strict';
   var SR = (window.SR = window.SR || {});
 
-  var AREA = { SETEUK: '세특', JAYUL: '자율', CLUB: '동아리', CAREER: '진로', HAENG: '행특' };
+  var AREA = { SETEUK: '세특', JAYUL: '자율', CLUB: '동아리', CAREER: '진로', HAENG: '행특', GIFTED: '영재' };
   SR.AREA = AREA;
-  SR.AREA_ORDER = ['자율', '동아리', '진로', '세특', '행특'];
+  SR.AREA_ORDER = ['자율', '동아리', '진로', '세특', '행특', '영재'];
   SR.AREA_LABEL = {
     '자율': '자율·자치활동', '동아리': '동아리활동', '진로': '진로활동',
-    '세특': '과목별 세부능력 및 특기사항', '행특': '행동특성 및 종합의견'
+    '세특': '과목별 세부능력 및 특기사항', '행특': '행동특성 및 종합의견', '영재': '영재교육 기록사항'
   };
 
   function norm(s) { return String(s == null ? '' : s).replace(/\s+/g, ''); }
@@ -65,6 +65,7 @@
   function detectTitle(joined) {
     if (joined.indexOf('학교생활기록부') < 0) return null;
     var j = norm(joined);
+    if (j.indexOf('영재교육') >= 0) return { type: 'gifted', area: AREA.GIFTED };
     if (j.indexOf('세부능력및특기사항') >= 0) return { type: 'seteuk', area: AREA.SETEUK };
     if (j.indexOf('행동특성및종합의견') >= 0) return { type: 'haeng', area: AREA.HAENG };
     if (j.indexOf('창의적체험활동') >= 0) {
@@ -220,11 +221,13 @@
             else if (x.n === '학교자율시간') st.col.auto = x.col;
             else if (x.n === '세부능력및특기사항' || x.n === '행동특성및종합의견') st.textCol = x.col;
             else if (x.n === '특기사항') st.textCol = x.col;
+            else if (x.n.indexOf('영재교육') >= 0 && x.n.indexOf('기록사항') >= 0) st.textCol = x.col;
             else if (x.n === '영역') st.col.area = x.col;
             // 제목 행을 못 찾은 경우 머리글로 출력물 종류를 추정
             if (!st.type) {
               if (x.n === '세부능력및특기사항') { st.type = 'seteuk'; st.area = AREA.SETEUK; }
               else if (x.n === '행동특성및종합의견') { st.type = 'haeng'; st.area = AREA.HAENG; }
+              else if (x.n.indexOf('영재교육') >= 0 && x.n.indexOf('기록사항') >= 0) { st.type = 'gifted'; st.area = AREA.GIFTED; }
               else if (x.n.indexOf('창의적체험활동') >= 0) { st.type = 'chang'; }
             }
           });
@@ -286,7 +289,7 @@
           return;
         }
 
-        if (st.type === 'haeng') {
+        if (st.type === 'haeng' || st.type === 'gifted') {
           if (num !== null && st.last && st.last.num === num && !gradeVal) { append(st.last, text); return; }
           if (num === null) { if (text && st.last) append(st.last, text); return; }
           st.last = newRecord({ num: num, name: name, grade: gradeVal, text: text });

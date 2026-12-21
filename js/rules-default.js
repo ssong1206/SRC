@@ -137,7 +137,8 @@
       forbidden: true, caution: true, contest: true, bytes: true, ending: true, period: true,
       spaces: true, punct: true, english: true, dateFormat: true, activityDate: true,
       officerFormat: true, officerTerm: true, officerFirstLine: true, officerName: true,
-      subjectLeader: true, noActivity: true, hope: true, duplicate: true, midPeriod: true, missing: true
+      subjectLeader: true, noActivity: true, hope: true, duplicate: true, midPeriod: true, missing: true,
+      giftedInst: true, giftedFormat: true, giftedHours: true, giftedExtra: true, giftedPlace: true
     }
   };
 
@@ -162,6 +163,11 @@
     { id: 'subjectLeader', name: '교과 부장은 날짜 입력 안 함', src: '학교' },
     { id: 'noActivity', name: '활동 없음 표준 문구', src: '교육청' },
     { id: 'hope', name: '진로 희망분야 형식', src: '교육청' },
-    { id: 'duplicate', name: '학생 간 동일·유사 문장', src: '점검' }
+    { id: 'duplicate', name: '학생 간 동일·유사 문장', src: '점검' },
+    { id: 'giftedInst', name: '영재교육: 구체적 기관명 금지', src: '교육청' },
+    { id: 'giftedFormat', name: '영재교육: 표준 문장 형식(기관 유형·과정명·영역·시수)', src: '교육청' },
+    { id: 'giftedHours', name: '영재교육: 이수 시간이 전체 시수 초과', src: '교육청' },
+    { id: 'giftedExtra', name: '영재교육: 이수 사실 외 서술 금지', src: '교육청' },
+    { id: 'giftedPlace', name: '영재교육 내용이 창체·행특 등 다른 영역에 입력됨', src: '교육청' }
   ];
 })();

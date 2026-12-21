@@ -508,6 +508,155 @@
     }
   }
 
+  /* ---------------- 영재교육 기록사항 ---------------- */
+  // 근거: 2026학년도 중학교 학교생활기록부 기재요령(영재교육 기록사항)
+  // 표준 문장: "{영재교육원|영재학급}에서 {과정명} {영역명}({전체시수}시간) {이수시간}시간을 이수함."
+  var G_TYPE_RE = /(영재교육원|영재학급|영재학교)/;
+  var G_INST_RE = /[가-힣A-Za-z0-9○]*(?:대학교|대학원|교육지원청|교육청)|부설/g;
+  var G_YEAR_RE = /\d{4}\s*학년도/;
+  var G_COURSE_RE = /(?:\d{1,2}\s*학년\s*과정|[가-힣A-Za-z0-9]+\s*과정)/;
+  var G_AREA_RE = /[가-힣A-Za-z0-9·]+\s*영역/;
+  var G_TOTAL_RE = /\(\s*(\d+)\s*시간\s*\)/;
+  var G_DONE_RE = /(\d+)\s*시간\s*(?:을\s*)?이수함/;
+
+  function sentenceBounds(t, s) {
+    var st = s.start, en = s.term ? s.end + 1 : s.end;
+    while (st < en && /\s/.test(t[st])) st++;
+    while (en > st && /\s/.test(t[en - 1])) en--;
+    return { st: st, en: en };
+  }
+
+  /** '영재교육 기록사항' 전용란(영역 '영재')의 문장 점검 */
+  function checkGifted(t, C, issues) {
+    scanSentences(t).forEach(function (s) { checkGiftedSentence(t, s, C, issues); });
+  }
+
+  function checkGiftedSentence(t, s, C, issues) {
+    var R = C.rules;
+    {
+      var b = sentenceBounds(t, s);
+      var seg = t.slice(b.st, b.en);
+      if (!seg) return;
+      var tm = G_TYPE_RE.exec(seg);
+
+      if (!tm) {
+        if (R.giftedFormat) issues.push({ rule: 'giftedFormat', level: 'error', start: b.st, end: b.en,
+          msg: '"영재교육원에서" 또는 "영재학급에서"로 시작하는 이수 문장이 아님 (예: 영재교육원에서 1학년 과정 정보 영역(120시간) 110시간을 이수함.)' });
+        return;
+      }
+      var typeAbs = b.st + tm.index;
+
+      // 1) 구체적 기관명 (문장 앞에 붙은 기관명 + 대학교·교육청·부설 등)
+      var prefix = seg.slice(0, tm.index);
+      var prefixNoYear = prefix.replace(G_YEAR_RE, '').trim();
+      var instRanges = [];
+      if (prefixNoYear) instRanges.push({ start: b.st, end: typeAbs, fix: true });
+      var im;
+      G_INST_RE.lastIndex = 0;
+      while ((im = G_INST_RE.exec(seg))) {
+        if (!im[0]) { G_INST_RE.lastIndex++; continue; }
+        if (im.index + im[0].length <= tm.index && prefixNoYear) continue; // 앞부분 기관명에 이미 포함
+        instRanges.push({ start: b.st + im.index, end: b.st + im.index + im[0].length, fix: false });
+      }
+      if (R.giftedInst) instRanges.forEach(function (r) {
+        issues.push({ rule: 'giftedInst', level: 'error', start: r.start, end: r.end,
+          msg: '구체적 기관명 "' + t.slice(r.start, r.end).trim() + '" — 기관 유형(영재교육원·영재학급)으로만 표기',
+          fix: r.fix ? { start: r.start, end: r.end, text: '' } : null });
+      });
+
+      // 2) 허용 기관 표기
+      if (R.giftedFormat) {
+        if (tm[1] === '영재학교') {
+          issues.push({ rule: 'giftedFormat', level: 'warn', start: typeAbs, end: typeAbs + tm[1].length,
+            msg: '"영재학교"는 표준 문장(영재교육원에서 / 영재학급에서)에 없음 — 기재 형식을 확인해 주세요' });
+        } else if (seg.slice(tm.index + tm[1].length, tm.index + tm[1].length + 2) !== '에서') {
+          issues.push({ rule: 'giftedFormat', level: 'warn', start: typeAbs, end: typeAbs + tm[1].length,
+            msg: '문장은 "' + tm[1] + '에서"로 시작하는 표준 형식을 권장' });
+        }
+      }
+
+      // 3) 필수 요소: 과정명 · 영역명 · 전체 시수 · 이수 시간
+      var body = seg.slice(tm.index);
+      var hasYear = G_YEAR_RE.test(body);
+      var hasCourse = G_COURSE_RE.test(body);
+      var remain = body.replace(/(영재교육원|영재학급|영재학교)\s*에서/, ' ').replace(G_YEAR_RE, ' ').replace(G_COURSE_RE, ' ');
+      var hasArea = G_AREA_RE.test(remain); // 과정명·기관 유형을 뺀 나머지에서 영역명 확인
+      var totalM = G_TOTAL_RE.exec(body);
+      var doneM = G_DONE_RE.exec(body);
+      if (R.giftedFormat) {
+        function miss(what, hint) {
+          issues.push({ rule: 'giftedFormat', level: 'error', start: typeAbs, end: b.en, msg: what + ' 없음 — ' + hint });
+        }
+        if (hasYear && !hasCourse) {
+          var ym = G_YEAR_RE.exec(body);
+          issues.push({ rule: 'giftedFormat', level: 'warn', start: typeAbs + ym.index, end: typeAbs + ym.index + ym[0].length,
+            msg: '학년도 "' + ym[0] + '" 대신 과정명(예: 1학년 과정)으로 표기하는 것을 권장' });
+        } else if (!hasCourse) miss('과정명', '예: 1학년 과정');
+        if (!hasArea) miss('영역명', '예: 과학 영역');
+        if (!totalM) miss('전체 시수', '예: (120시간)');
+        if (!doneM) miss('이수 시간("NNN시간을 이수함")', '예: 110시간을 이수함.');
+      }
+
+      // 4) 시수 논리: 이수 시간 <= 전체 시수
+      if (R.giftedHours && totalM && doneM) {
+        var total = parseInt(totalM[1], 10), done = parseInt(doneM[1], 10);
+        if (done > total) {
+          issues.push({ rule: 'giftedHours', level: 'error', start: typeAbs + doneM.index, end: typeAbs + doneM.index + doneM[0].length,
+            msg: '이수 시간(' + done + '시간)이 전체 시수(' + total + '시간)보다 많음' });
+        }
+      }
+
+      // 5) 불필요한 서술: 표준 구성요소를 걷어내고 남는 말
+      if (R.giftedExtra) {
+        var rest = body.replace(G_INST_RE, '').replace(/(영재교육원|영재학급|영재학교)\s*에서/, '')
+          .replace(G_YEAR_RE, '').replace(G_COURSE_RE, '').replace(G_AREA_RE, '')
+          .replace(G_TOTAL_RE, '').replace(G_DONE_RE, '').replace(/이수함|영역/g, '').replace(/\(\s*\)/g, '').replace(/[.\s]/g, '');
+        if (rest) {
+          issues.push({ rule: 'giftedExtra', level: 'error', start: typeAbs, end: b.en,
+            msg: '이수 사실 외 서술이 섞여 있음("' + (rest.length > 24 ? rest.slice(0, 24) + '…' : rest) + '") — 체험활동·소감·수상 등은 기재 불가, 이수 시간만 입력' });
+        }
+      }
+    }
+  }
+
+  /** 영재교육 이수 문장인지 (영재교육원·영재학급 + 이수/수료/시간/영역) */
+  function isGiftedSentence(seg) {
+    return G_TYPE_RE.test(seg) && /이수|수료|시간|영역/.test(seg);
+  }
+
+  /** 영재교육 문장을 걷어낸 글 (학생 간 비교·바이트 계산용). 앞의 줄바꿈 하나도 함께 뺌 */
+  SR.stripGifted = function (t) {
+    var cuts = [];
+    scanSentences(t).forEach(function (s) {
+      var b = sentenceBounds(t, s);
+      if (!isGiftedSentence(t.slice(b.st, b.en))) return;
+      var st = b.st;
+      while (st > 0 && t[st - 1] === ' ') st--;
+      if (st > 0 && t[st - 1] === '\n') st--;
+      cuts.push([st, s.term ? s.end + 1 : s.end]);
+    });
+    var out = '', pos = 0;
+    cuts.forEach(function (c) { out += t.slice(pos, c[0]); pos = c[1]; });
+    return out + t.slice(pos);
+  };
+
+  /**
+   * 일반 영역에 적힌 영재교육 이수 문장 점검.
+   * 나이스는 영재교육 기록사항을 과목별 세특 바로 뒤에 붙여 출력하므로 세특 안에 있는 것은 정상 위치입니다.
+   * 세특이 아닌 영역(창체·행특 등)에 있으면 위치 오류로 알립니다.
+   */
+  function checkGiftedInline(t, C, issues, area) {
+    scanSentences(t).forEach(function (s) {
+      var b = sentenceBounds(t, s);
+      if (!isGiftedSentence(t.slice(b.st, b.en))) return;
+      if (area !== '세특' && C.rules.giftedPlace) {
+        issues.push({ rule: 'giftedPlace', level: 'warn', start: b.st, end: b.en,
+          msg: '영재교육 이수 내용 — 과목별 세부능력 및 특기사항 뒤의 "영재교육 기록사항"에 입력하는 내용임 (창체·행동특성에는 입력하지 않음)' });
+      }
+      checkGiftedSentence(t, s, C, issues); // 어디에 적었든 문장 형식은 같은 기준으로 점검
+    });
+  }
+
   /* ---------------- 기록 하나 점검 ---------------- */
   SR.checkRecord = function (rec, C) {
     var t = rec.text || '';
@@ -528,10 +677,17 @@
 
     if (isHope) {
       if (R.hope) checkHope(t, C, issues);
+    } else if (rec.area === '영재') {
+      // 영재교육 기록사항 전용란: 이수 사실만 쓰는 정해진 문장이라 날짜·임원·활동없음 검사는 하지 않음
+      if (t.trim()) {
+        checkEndings(t, C, issues);
+        checkGifted(t, C, issues);
+      }
     } else if (t.trim()) {
       checkEndings(t, C, issues);
       checkDatesAndOfficers(rec, t, C, issues);
       if (R.noActivity) checkNoActivity(t, C, issues);
+      checkGiftedInline(t, C, issues, rec.area);
     } else if (R.missing !== false) {
       if (rec.synthetic) {
         issues.push({ rule: 'missing', level: 'error', start: 0, end: 0,
@@ -615,12 +771,12 @@
       var area = list[0].area;
       var limit = (C.S.byteLimits || {})[area];
       var total = 0;
-      list.forEach(function (r) { total += SR.byteLen(r.text || ''); });
+      list.forEach(function (r) { total += SR.byteLen(SR.stripGifted(r.text || '')); }); // 영재교육 기록사항은 글자 수 미산입
       // 동아리가 여러 개면 나이스가 부서 사이에 빈 줄을 넣으므로 줄바꿈 바이트 추가
       if (area === '동아리' && list.length > 1) total += (list.length - 1) * 2;
       list.forEach(function (r) {
         var res = results[r.id];
-        res.bytes = SR.byteLen(r.text || '');
+        res.bytes = SR.byteLen(SR.stripGifted(r.text || ''));
         res.groupBytes = total;
         res.groupCount = list.length;
         res.limit = limit;
@@ -649,6 +805,7 @@
         var sentMap = {};
         list.forEach(function (rec) {
           scanSentences(rec.text).forEach(function (s) {
+            if (isGiftedSentence(rec.text.slice(s.start, s.term ? s.end + 1 : s.end))) return; // 영재교육 문장은 비슷하게 쓰는 것이 정상
             var raw = rec.text.slice(s.start, s.term ? s.end + 1 : s.end);
             var n = normSentence(raw);
             if (n.length < minLen) return;
@@ -668,7 +825,7 @@
               msg: '다른 학생과 같은 문장: ' + others.slice(0, 6).join(', ') + (others.length > 6 ? ' 외 ' + (others.length - 6) + '명' : '') });
           });
         });
-        var bg = list.map(function (r) { return bigrams(r.text); });
+        var bg = list.map(function (r) { return bigrams(SR.stripGifted(r.text)); });
         for (var i = 0; i < list.length; i++) {
           for (var j = i + 1; j < list.length; j++) {
             if (SR.studentKey(list[i]) === SR.studentKey(list[j])) continue;
